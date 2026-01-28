@@ -1,0 +1,116 @@
+name: NSFW Build
+run-name: Building NSFW! 🚀
+on:
+    push:
+        branches:
+        - main
+    pull_request:
+        branches:
+        - main
+jobs:
+  build:
+    if: ${{ !contains(github.event.head_commit.message, 'chore:') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@v0
+        with:
+          versionSpec: '5.x'
+      - name: Determine Version
+        uses: gittools/actions/gitversion/execute@v0
+        with:
+          useConfigFile: true
+          additionalArguments: '/updateprojectfiles'
+      - name: Setup .NET Core
+        uses: actions/setup-dotnet@v1
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore Dependencies
+        run: dotnet restore
+      - name: Build
+        run: dotnet build --configuration Release --no-restore
+      - name: Publish WIN64
+        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore -o ./publish-win ./src/nsfw/nsfw.csproj
+      - name: Publish LINUX64
+        run: dotnet publish -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true --no-restore -o ./publish-linux ./src/nsfw/nsfw.csproj
+      - name: Publish OSX-ARM64
+        run: dotnet publish -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true --no-restore -o ./publish-osx-arm ./src/nsfw/nsfw.csproj
+      - name: Upload WIN64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: "NSFW-v${{ env.GitVersion_MajorMinorPatch }}-win-x64"
+          path: ./publish-win
+      - name: Upload LINUX64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: "NSFW-v${{ env.GitVersion_MajorMinorPatch }}-linux-x64"
+          path: ./publish-linux
+      - name: Upload OSX-ARM64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: "NSFW-v${{ env.GitVersion_MajorMinorPatch }}-osx-arm64"
+          path: ./publish-osx-arm
+  release:
+    permissions:
+      contents: write
+      actions: read
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@v0
+        with:
+          versionSpec: '5.x'
+      - name: Determine Version
+        uses: gittools/actions/gitversion/execute@v0
+        with:
+          useConfigFile: true
+      - name: Download TitleDb
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          workflow: titledb.yml
+      - name: Compress TitleDb
+        run: cd titledb-*; zip -r titledb.zip *; mv *.zip ..
+      - name: Download WIN64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: NSFW-v${{ env.GitVersion_MajorMinorPatch }}-win-x64
+          path: ./artifacts-win
+      - name: Compress WIN64 artifacts
+        run: cd artifacts-win;cp ../README.md .;zip -r nsfw-v${{ env.GitVersion_MajorMinorPatch }}-win-x64.zip *; mv *.zip ..
+      - name: Download LINUX64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: NSFW-v${{ env.GitVersion_MajorMinorPatch }}-linux-x64
+          path: ./artifacts-linux
+      - name: Compress LINUX64 artifacts
+        run: cd artifacts-linux; cp ../README.md .; zip -r nsfw-v${{ env.GitVersion_MajorMinorPatch }}-linux-x64.zip *; mv *.zip ..
+      - name: Download OSX-ARM64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: NSFW-v${{ env.GitVersion_MajorMinorPatch }}-osx-arm64
+          path: ./artifacts-osx-arm
+      - name: Compress OSX-ARM64 artifacts
+        run: cd artifacts-osx-arm; cp ../README.md .; zip -r nsfw-v${{ env.GitVersion_MajorMinorPatch }}-osx-arm64.zip *; mv *.zip ..
+      - name: Do Release (v${{ env.GitVersion_MajorMinorPatch }})
+        uses: ncipollo/release-action@v1
+        with:
+          name: "NSFW v${{ env.GitVersion_MajorMinorPatch }}"
+          artifactErrorsFailBuild: true
+          omitBody: true
+          commit: "main"
+          tag: "v${{ env.GitVersion_MajorMinorPatch }}"
+          artifacts: "*.zip"
+
